@@ -1,0 +1,56 @@
+# Collector instance "tee": receives the tee copies from the shim.
+# Every listener binds loopback or a Unix socket in the work folder.
+# Keys checked against otelcol-contrib 0.150.1 (component modules v0.150.0).
+receivers:
+  # OTLP/HTTP only. gRPC is off: a protocol that is not listed is disabled.
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+  # The config key is `endpoint` (Go field ListenAddress). `listenAddress` is rejected.
+  # A path that starts with unix:// (or /) listens on a Unix socket.
+  fluentforward/sock:
+    endpoint: unix:///workplace/spanaik/shim-tee-poc/run/ff.sock
+  # TCP also opens a UDP socket on the same address for Forward heartbeats.
+  fluentforward/tcp:
+    endpoint: 127.0.0.1:24224
+
+exporters:
+  # append: true, so a collector restart (T5) does not truncate the file.
+  # One line per export request, OTLP JSON (resourceLogs/scopeLogs/logRecords).
+  file/otlp:
+    path: /workplace/spanaik/shim-tee-poc/run/out/otlp.jsonl
+    append: true
+    flush_interval: 1s
+  file/ffsock:
+    path: /workplace/spanaik/shim-tee-poc/run/out/ff-sock.jsonl
+    append: true
+    flush_interval: 1s
+  file/fftcp:
+    path: /workplace/spanaik/shim-tee-poc/run/out/ff-tcp.jsonl
+    append: true
+    flush_interval: 1s
+
+service:
+  telemetry:
+    logs:
+      level: info
+    # Internal metrics (otelcol_receiver_accepted_log_records, ...) on loopback only.
+    metrics:
+      level: normal
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 127.0.0.1
+                port: 8888
+  pipelines:
+    logs/otlp:
+      receivers: [otlp]
+      exporters: [file/otlp]
+    logs/ffsock:
+      receivers: [fluentforward/sock]
+      exporters: [file/ffsock]
+    logs/fftcp:
+      receivers: [fluentforward/tcp]
+      exporters: [file/fftcp]

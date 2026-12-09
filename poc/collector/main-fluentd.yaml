@@ -1,0 +1,30 @@
+# Collector instance "main-fluentd": the destination of scenarios whose MAIN log
+# driver is fluentd (--log-driver=fluentd --fluentd-address=tcp://127.0.0.1:24225).
+# Every listener binds loopback.
+receivers:
+  # TCP also opens a UDP socket on the same address for Forward heartbeats.
+  fluentforward:
+    endpoint: 127.0.0.1:24225
+
+exporters:
+  file/mainff:
+    path: /workplace/spanaik/shim-tee-poc/run/out/main-ff.jsonl
+    append: true
+    flush_interval: 1s
+
+service:
+  telemetry:
+    logs:
+      level: info
+    metrics:
+      level: normal
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 127.0.0.1
+                port: 8889
+  pipelines:
+    logs:
+      receivers: [fluentforward]
+      exporters: [file/mainff]
