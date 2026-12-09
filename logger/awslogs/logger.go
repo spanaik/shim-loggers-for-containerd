@@ -114,6 +114,7 @@ func (la *LoggerArgs) RunLogDriver(ctx context.Context, config *logging.Config, 
 		logger.WithInfo(info),
 		logger.WithStream(stream),
 		logger.WithBufferSizeInBytes(maximumBytesPerEvent),
+		logger.WithTee(la.globalArgs.Tee),
 	)
 	if err != nil {
 		debug.ErrLogger = fmt.Errorf("unable to create awslogs driver: %w", err)

@@ -119,6 +119,7 @@ func (la *LoggerArgs) RunLogDriver(ctx context.Context, config *logging.Config, 
 		logger.WithStderr(config.Stderr),
 		logger.WithInfo(info),
 		logger.WithStream(stream),
+		logger.WithTee(la.globalArgs.Tee),
 	)
 	if err != nil {
 		debug.ErrLogger = fmt.Errorf("unable to create splunk log driver: %w", err)

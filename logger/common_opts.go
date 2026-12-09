@@ -63,6 +63,13 @@ func WithStream(stream Client) Opt {
 	}
 }
 
+// WithTee sends a copy of every message to the tee. A nil tee is ignored.
+func WithTee(tee *Tee) Opt {
+	return func(l *Logger) {
+		l.tee = tee
+	}
+}
+
 // WithBufferSizeInBytes sets the buffer size of log driver.
 func WithBufferSizeInBytes(size int) Opt {
 	return func(l *Logger) {

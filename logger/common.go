@@ -74,6 +74,8 @@ type GlobalArgs struct {
 	UID           int
 	GID           int
 	CleanupTime   *time.Duration
+	// Tee, if set, gets a copy of every message sent to the stream.
+	Tee *Tee
 }
 
 // DockerConfigs holds optional Docker configuration details.
@@ -101,6 +103,8 @@ type Logger struct {
 	// maxReadBytes defines how many bytes we want to read from container pipe
 	// per iteration. It's default to 2 * 1024.
 	maxReadBytes int
+	// tee, if set, wraps Stream after all options are applied.
+	tee *Tee
 }
 
 // WindowsArgs struct for Windows configuration.
@@ -138,6 +142,9 @@ func NewLogger(options ...Opt) (LogDriver, error) {
 	}
 	for _, opt := range options {
 		opt(l)
+	}
+	if l.tee != nil && l.Stream != nil {
+		l.Stream = l.tee.wrap(l.Stream)
 	}
 	return l, nil
 }

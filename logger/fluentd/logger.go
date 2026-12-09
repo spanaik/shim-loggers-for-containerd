@@ -32,10 +32,15 @@ const (
 	BufferLimitKey = "fluentd-buffer-limit"
 	// WriteTimeoutKey specifies the write timeout configuration key for fluentd.
 	WriteTimeoutKey = "fluentd-write-timeout"
+	// FluentdLabelsKey is the input parameter for the label keys added to each record.
+	// Renamed on the way into moby to "labels".
+	FluentdLabelsKey = "fluentd-labels"
 
 	// Convert input parameter "fluentd-tag" to the fluentd parameter "tag".
 	// This is to distinguish between the "tag" parameter from the splunk input.
 	tagKey = "tag"
+	// labelsKey is the moby-side option key for FluentdLabelsKey.
+	labelsKey = "labels"
 )
 
 // Args represents fluentd log driver arguments.
@@ -47,19 +52,22 @@ type Args struct {
 	SubsecondPrecision string
 	BufferLimit        string
 	WriteTimeout       string
+	Labels             string
 }
 
 // LoggerArgs stores global logger args and fluentd specific args.
 type LoggerArgs struct {
-	globalArgs *logger.GlobalArgs
-	args       *Args
+	globalArgs    *logger.GlobalArgs
+	dockerConfigs *logger.DockerConfigs
+	args          *Args
 }
 
 // InitLogger initialize the input arguments.
-func InitLogger(globalArgs *logger.GlobalArgs, fluentdArgs *Args) *LoggerArgs {
+func InitLogger(globalArgs *logger.GlobalArgs, dockerConfigs *logger.DockerConfigs, fluentdArgs *Args) *LoggerArgs {
 	return &LoggerArgs{
-		globalArgs: globalArgs,
-		args:       fluentdArgs,
+		globalArgs:    globalArgs,
+		dockerConfigs: dockerConfigs,
+		args:          fluentdArgs,
 	}
 }
 
@@ -78,6 +86,7 @@ func (la *LoggerArgs) RunLogDriver(ctx context.Context, config *logging.Config, 
 		la.globalArgs.ContainerName,
 		logger.WithConfig(loggerConfig),
 	)
+	info.ContainerLabels = la.dockerConfigs.ContainerLabels
 	stream, err := dockerfluentd.New(*info)
 	if err != nil {
 		debug.ErrLogger = fmt.Errorf("unable to create stream: %w", err)
@@ -89,6 +98,7 @@ func (la *LoggerArgs) RunLogDriver(ctx context.Context, config *logging.Config, 
 		logger.WithStderr(config.Stderr),
 		logger.WithInfo(info),
 		logger.WithStream(stream),
+		logger.WithTee(la.globalArgs.Tee),
 	)
 	if err != nil {
 		debug.ErrLogger = fmt.Errorf("unable to create fluentd driver: %w", err)
@@ -126,6 +136,9 @@ func getFluentdConfig(args *Args) (map[string]string, error) {
 	config[SubsecondPrecisionKey] = args.SubsecondPrecision
 	config[BufferLimitKey] = args.BufferLimit
 	config[WriteTimeoutKey] = args.WriteTimeout
+	if args.Labels != "" {
+		config[labelsKey] = args.Labels
+	}
 
 	err := dockerlogger.ValidateLogOpts(DriverName, config)
 	if err != nil {

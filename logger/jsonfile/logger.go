@@ -107,15 +107,17 @@ type Args struct {
 
 // LoggerArgs stores global logger args and json-file specific args.
 type LoggerArgs struct {
-	globalArgs *logger.GlobalArgs
-	args       *Args
+	globalArgs    *logger.GlobalArgs
+	dockerConfigs *logger.DockerConfigs
+	args          *Args
 }
 
 // InitLogger initializes the input arguments.
-func InitLogger(globalArgs *logger.GlobalArgs, jsonFileArgs *Args) *LoggerArgs {
+func InitLogger(globalArgs *logger.GlobalArgs, dockerConfigs *logger.DockerConfigs, jsonFileArgs *Args) *LoggerArgs {
 	return &LoggerArgs{
-		globalArgs: globalArgs,
-		args:       jsonFileArgs,
+		globalArgs:    globalArgs,
+		dockerConfigs: dockerConfigs,
+		args:          jsonFileArgs,
 	}
 }
 
@@ -135,6 +137,7 @@ func (la *LoggerArgs) RunLogDriver(ctx context.Context, config *logging.Config, 
 		logger.WithConfig(loggerConfig),
 		logger.WithLogPath(la.args.LogPath),
 	)
+	info.ContainerLabels = la.dockerConfigs.ContainerLabels
 
 	// Create the log file's parent directory if it does not exist.
 	if dir := filepath.Dir(la.args.LogPath); dir != "" {
@@ -155,6 +158,7 @@ func (la *LoggerArgs) RunLogDriver(ctx context.Context, config *logging.Config, 
 		logger.WithStderr(config.Stderr),
 		logger.WithInfo(info),
 		logger.WithStream(stream),
+		logger.WithTee(la.globalArgs.Tee),
 	)
 	if err != nil {
 		debug.ErrLogger = fmt.Errorf("unable to create json-file driver: %w", err)

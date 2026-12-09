@@ -34,6 +34,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/aws/shim-loggers-for-containerd/debug"
@@ -41,6 +42,7 @@ import (
 	"github.com/aws/shim-loggers-for-containerd/logger/awslogs"
 	"github.com/aws/shim-loggers-for-containerd/logger/fluentd"
 	"github.com/aws/shim-loggers-for-containerd/logger/jsonfile"
+	"github.com/aws/shim-loggers-for-containerd/logger/otlp"
 	"github.com/aws/shim-loggers-for-containerd/logger/splunk"
 
 	units "github.com/docker/go-units"
@@ -58,7 +60,21 @@ const (
 	// domain socket file and 5s is way more than enough for sending a single log event.
 	// 16KiB size payloads are expected to be written in a range of 100-500ms. 5s is 10x that.
 	defaultFluentdWriteTimeout = 5 * time.Second
+	// defaultTeeLabelPrefix selects the labels copied into the tee output when --tee-labels is not set.
+	defaultTeeLabelPrefix = "com.amazonaws.ecs."
 )
+
+// teeArgs holds the arguments of the tee, which copies every log line to a second output.
+type teeArgs struct {
+	LogDriver      string
+	FluentdAddress string
+	FluentdAsync   bool
+	OTLPEndpoint   string
+	MaxBufferSize  int
+	// LabelKeys are the label keys copied into the tee output. Empty means the default prefix.
+	LabelKeys []string
+	StatsFile string
+}
 
 // getGlobalArgs get arguments that used for any log drivers.
 func getGlobalArgs() (*logger.GlobalArgs, error) {
@@ -117,13 +133,9 @@ func getWindowsArgs() *logger.WindowsArgs {
 
 // getDockerConfigs gets the optional docker config variables.
 func getDockerConfigs() (*logger.DockerConfigs, error) {
-	containerLabelsString := viper.GetString(ContainerLabelsKey)
-	containerLabels := make(map[string]string)
-	if containerLabelsString != "" {
-		err := json.Unmarshal([]byte(containerLabelsString), &containerLabels)
-		if err != nil {
-			return nil, err
-		}
+	containerLabels, err := getContainerLabels()
+	if err != nil {
+		return nil, err
 	}
 
 	containerEnv, err := getContainerEnv()
@@ -141,6 +153,73 @@ func getDockerConfigs() (*logger.DockerConfigs, error) {
 	}
 
 	return args, nil
+}
+
+// getContainerLabels gets the optional container labels, given as a JSON object.
+func getContainerLabels() (map[string]string, error) {
+	containerLabelsString := viper.GetString(ContainerLabelsKey)
+	containerLabels := make(map[string]string)
+	if containerLabelsString != "" {
+		err := json.Unmarshal([]byte(containerLabelsString), &containerLabels)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return containerLabels, nil
+}
+
+// getTeeArgs gets the tee arguments. An empty LogDriver means no tee.
+func getTeeArgs() (*teeArgs, error) {
+	args := &teeArgs{LogDriver: viper.GetString(teeLogDriverKey)}
+	if args.LogDriver == "" {
+		return args, nil
+	}
+	maxBufferSize, err := getTeeMaxBufferSize()
+	if err != nil {
+		return nil, err
+	}
+	args.FluentdAddress = viper.GetString(teeFluentdAddressKey)
+	if async := viper.GetString(teeFluentdAsyncKey); async != "" {
+		if args.FluentdAsync, err = strconv.ParseBool(async); err != nil {
+			return nil, fmt.Errorf("invalid %s: %w", teeFluentdAsyncKey, err)
+		}
+	}
+	args.OTLPEndpoint = viper.GetString(teeOTLPEndpointKey)
+	args.MaxBufferSize = maxBufferSize
+	args.StatsFile = viper.GetString(teeStatsFileKey)
+	for _, key := range strings.Split(viper.GetString(teeLabelsKey), ",") {
+		if key = strings.TrimSpace(key); key != "" {
+			args.LabelKeys = append(args.LabelKeys, key)
+		}
+	}
+	return args, nil
+}
+
+// getTeeMaxBufferSize gets the size of the tee queue, default 1m.
+func getTeeMaxBufferSize() (int, error) {
+	maxBufferSize := viper.GetString(teeMaxBufferSizeKey)
+	if maxBufferSize == "" {
+		maxBufferSize = defaultMaxBufferSize
+	}
+	size, err := units.RAMInBytes(maxBufferSize)
+	if err != nil {
+		return 0, fmt.Errorf("unable to parse %s to bytes: %w", teeMaxBufferSizeKey, err)
+	}
+	return int(size), nil
+}
+
+// getOTLPArgs gets otlp specified arguments for the otlp log driver. Empty values mean
+// the defaults of the otlp package.
+func getOTLPArgs() *otlp.Args {
+	return &otlp.Args{
+		Endpoint:        viper.GetString(otlp.EndpointKey),
+		Timeout:         viper.GetString(otlp.TimeoutKey),
+		MaxBatchRecords: viper.GetString(otlp.MaxBatchRecordsKey),
+		MaxBatchBytes:   viper.GetString(otlp.MaxBatchBytesKey),
+		FlushInterval:   viper.GetString(otlp.FlushIntervalKey),
+		MaxRetries:      viper.GetString(otlp.MaxRetriesKey),
+		StatsFile:       viper.GetString(otlp.StatsFileKey),
+	}
 }
 
 // getAWSLogsArgs gets awslogs specified arguments for awslogs driver.
@@ -203,6 +282,7 @@ func getFluentdArgs() *fluentd.Args {
 		SubsecondPrecision: subsecondPrecision,
 		BufferLimit:        bufferLimit,
 		WriteTimeout:       writeTimeout,
+		Labels:             viper.GetString(fluentd.FluentdLabelsKey),
 	}
 }
 

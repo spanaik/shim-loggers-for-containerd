@@ -12,6 +12,7 @@ import (
 	"github.com/aws/shim-loggers-for-containerd/logger/awslogs"
 	"github.com/aws/shim-loggers-for-containerd/logger/fluentd"
 	"github.com/aws/shim-loggers-for-containerd/logger/jsonfile"
+	"github.com/aws/shim-loggers-for-containerd/logger/otlp"
 	"github.com/aws/shim-loggers-for-containerd/logger/splunk"
 )
 
@@ -57,6 +58,15 @@ const (
 	ProxyEnvVarKey = "proxy-variable"
 	// LogFileDirKey represents the key for the directory where log files are stored on Windows.
 	LogFileDirKey = "log-file-dir"
+
+	// Tee options. The tee sends a copy of every log line to a second output.
+	teeLogDriverKey      = "tee-log-driver"
+	teeFluentdAddressKey = "tee-fluentd-address"
+	teeFluentdAsyncKey   = "tee-fluentd-async"
+	teeOTLPEndpointKey   = "tee-otlp-endpoint"
+	teeMaxBufferSizeKey  = "tee-max-buffer-size"
+	teeLabelsKey         = "tee-labels"
+	teeStatsFileKey      = "tee-stats-file"
 )
 
 // initCommonLogOpts initialize common options that get used by any log drivers.
@@ -66,7 +76,7 @@ func initCommonLogOpts() {
 	pflag.String(containerNameKey, "", "Name of the container")
 
 	// log driver options
-	pflag.String(logDriverTypeKey, "", "`awslogs`, `fluentd`, `json-file`, or `splunk`")
+	pflag.String(logDriverTypeKey, "", "`awslogs`, `fluentd`, `json-file`, `otlp`, or `splunk`")
 
 	// mode options
 	pflag.String(modeKey, "", "Whether the writer is blocked or not blocked")
@@ -100,6 +110,31 @@ func initWindowsOpts() {
 	pflag.String(LogFileDirKey, "", "The log file dir will be used to set the path for debug log files for Windows")
 }
 
+// initTeeOpts initialize the options of the tee, which copies every log line to a second output.
+func initTeeOpts() {
+	pflag.String(teeLogDriverKey, "", "Second output that gets a copy of every log line: fluentd or otlp. Empty disables the tee")
+	pflag.String(teeFluentdAddressKey, "", "The address of the tee Fluentd daemon, unix:///path or host:port")
+	// A string, not a bool flag: containerd passes log URI values as separate args, so a bool flag cannot be set to false.
+	pflag.String(teeFluentdAsyncKey, "false", "If the tee Fluentd output buffers in fluent-logger and sends in background (true or false). "+
+		"Default false: the tee writes synchronously from its own goroutine, so drops are counted in the tee queue")
+	pflag.String(teeOTLPEndpointKey, "", "The OTLP/HTTP logs URL of the tee, e.g. http://127.0.0.1:4318/v1/logs")
+	pflag.String(teeMaxBufferSizeKey, defaultMaxBufferSize, "The size of the tee queue; copies are dropped when it is full")
+	pflag.String(teeLabelsKey, "", "Comma-separated label keys copied into the tee output. "+
+		"Default: every label whose key starts with "+defaultTeeLabelPrefix)
+	pflag.String(teeStatsFileKey, "", "File where the tee writes its counters as JSON when it closes")
+}
+
+// initOTLPOpts initialize otlp driver specified options.
+func initOTLPOpts() {
+	pflag.String(otlp.EndpointKey, "", "The OTLP/HTTP logs URL, e.g. http://127.0.0.1:4318/v1/logs")
+	pflag.String(otlp.TimeoutKey, "", "The timeout of one export request, e.g. 5s")
+	pflag.String(otlp.MaxBatchRecordsKey, "", "The maximum number of log records in one export request")
+	pflag.String(otlp.MaxBatchBytesKey, "", "The maximum size of one export request, e.g. 900k")
+	pflag.String(otlp.FlushIntervalKey, "", "The maximum wait before a partial batch is sent, e.g. 1s")
+	pflag.String(otlp.MaxRetriesKey, "", "The number of retries of a failed export request")
+	pflag.String(otlp.StatsFileKey, "", "A file path; on exit the otlp driver writes its stats there as JSON")
+}
+
 // initAWSLogsOpts initialize awslogs driver specified options.
 func initAWSLogsOpts() {
 	pflag.String(awslogs.GroupKey, "", "The CloudWatch log group to use")
@@ -122,6 +157,7 @@ func initFluentdOpts() {
 	pflag.Int(fluentd.BufferLimitKey, -1, "The number of events buffered on the memory")
 	pflag.String(fluentd.FluentdTagKey, "", "The tag used to identify log messages")
 	pflag.Duration(fluentd.WriteTimeoutKey, 5*time.Second, "Write timeout value for Fluentd writes")
+	pflag.String(fluentd.FluentdLabelsKey, "", "Comma-separated list of label keys to include in each Fluentd record.")
 }
 
 // initSplunkOpts initialize splunk driver specified options.
